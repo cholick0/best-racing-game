@@ -1,0 +1,32 @@
+/* Emberline GP page shell: letterboxed stage, canvas fills the window. */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #0b0e1a;
+  overflow: hidden;
+  font-family: "Trebuchet MS", Verdana, sans-serif;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 90% at 50% 10%, #1c2447 0%, #0b0e1a 70%);
+}
+#game {
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65);
+  touch-action: none;
+  cursor: pointer;
+}
+#status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
