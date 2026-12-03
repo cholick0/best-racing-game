@@ -38,7 +38,7 @@ export function drawHud(ctx, state) {
 
   panel(ctx, 18, 16, 252, 108);
   label(ctx, `LAP ${lapShown}/${totalLaps}`, 36, 52, 34, '#ffd23e');
-  label(ctx, `TIME  ${formatTime(raceTime)}`, 36, 82, 17, '#dfe6ff', 'left', 'normal');
+  label(ctx, `TIME  ${formatTime(Math.max(raceTime, 0.01))}`, 36, 82, 17, '#dfe6ff', 'left', 'normal');
   label(ctx, `BEST  ${formatTime(player.bestLap)}`, 36, 106, 17, '#9fb4e8', 'left', 'normal');
   if (player.lastLap) label(ctx, `LAST  ${formatTime(player.lastLap)}`, 150, 106, 17, '#9fb4e8', 'left', 'normal');
 

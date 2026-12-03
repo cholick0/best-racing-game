@@ -89,11 +89,11 @@ export function drawBackdrop(ctx, track, skyShift, time) {
   hills(VIEW_H * 0.58, 60, def.near, skyShift * 0.8, 170);
 }
 
-// One roadside object, drawn as a little vector vignette. `s` is the
-// projected size unit (screen scale), x/y its ground point.
-export function drawSprite(ctx, kind, x, y, s, seed, def) {
-  const u = s * 900; // size unit in pixels
-  if (u < 2) return;
+// One roadside object, drawn as a little vector vignette. `u` is its
+// size unit in pixels (derived from the road's projected half-width),
+// x/y its ground point.
+export function drawSprite(ctx, kind, x, y, u, seed, def) {
+  if (u < 3) return;
   ctx.save();
   ctx.translate(x, y);
   if (kind === 'palm') {
@@ -328,19 +328,25 @@ export function renderRace(ctx, state) {
     const seg = drawn[i];
     for (const spr of seg.sprites) {
       if (spr.kind === 'gantry') continue;
-      const scale = seg.p1.screen.scale;
-      const destX = seg.p1.screen.x + scale * spr.offset * ROAD_WIDTH * VIEW_W / 2;
+      const destX = seg.p1.screen.x + spr.offset * seg.p1.screen.w;
       const destY = seg.p1.screen.y;
-      drawSprite(ctx, spr.kind, destX, destY, scale, spr.seed, def);
+      drawSprite(ctx, spr.kind, destX, destY, seg.p1.screen.w * 0.42, spr.seed, def);
     }
     for (const racer of racers) {
       if (racer === player) continue;
       const rSeg = findSegment(track, racer.z);
       if (rSeg.index !== seg.index) continue;
-      const scale = seg.p1.screen.scale;
-      const destX = seg.p1.screen.x + scale * racer.offset * ROAD_WIDTH * VIEW_W / 2;
-      const destY = seg.p1.screen.y;
-      const w = Math.max(4, scale * VIEW_W * 0.62);
+      // Interpolate within the segment so rivals glide instead of popping,
+      // and size them like the player's car (about a quarter of the road's
+      // half-width). Cars closer than the camera plane are skipped.
+      const pct = (racer.z % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+      const ix = seg.p1.screen.x + (seg.p2.screen.x - seg.p1.screen.x) * pct;
+      const iy = seg.p1.screen.y + (seg.p2.screen.y - seg.p1.screen.y) * pct;
+      const iw = seg.p1.screen.w + (seg.p2.screen.w - seg.p1.screen.w) * pct;
+      const w = iw * 0.26;
+      if (w > 540) continue;
+      const destX = ix + racer.offset * iw;
+      const destY = iy;
       ctx.save();
       ctx.translate(destX, destY);
       ctx.rotate(clamp(racer.steerVis, -1, 1) * -0.05);

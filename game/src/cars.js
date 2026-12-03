@@ -58,6 +58,9 @@ export const RIVALS = [
   { name: 'VESK', body: '#d8b13a', trim: '#2e2e38', shape: 'wedge', skill: 0.87, nerve: 0.7, laneBias: -0.15 },
 ];
 
+// Model names by silhouette, so rival cars read as cars in the results.
+export const MODEL_BY_SHAPE = { wedge: 'Vandal GT', dart: 'Kestrel R', buggy: 'Badger 4x4' };
+
 let racerSerial = 0;
 
 // Fresh racer state for one grid slot. `progress` is total race distance
@@ -65,7 +68,7 @@ let racerSerial = 0;
 export function makeRacer(spec, isPlayer, gridSlot) {
   return {
     serial: racerSerial++,
-    name: spec.name || 'YOU',
+    name: isPlayer ? 'YOU' : (spec.name || 'RIVAL'),
     car: spec,
     isPlayer,
     gridSlot,

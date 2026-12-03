@@ -2,8 +2,8 @@
 // countdown, race, results), the fixed-step loop, particles and the
 // screenshot staging used to photograph the game for its hand-in.
 
-import { TRACKS, buildTrack, findSegment, wrapZ, SEGMENT_LENGTH, clamp } from './track.js';
-import { CARS, RIVALS, makeRacer, gridPosition, FIELD_SIZE } from './cars.js';
+import { TRACKS, buildTrack, findSegment, wrapZ, SEGMENT_LENGTH, clamp, curveSpeedFactor, MAX_SPEED } from './track.js';
+import { CARS, RIVALS, MODEL_BY_SHAPE, makeRacer, gridPosition, FIELD_SIZE } from './cars.js';
 import { updatePlayer, advance, collideWithField, raceOrder, speedPercent } from './physics.js';
 import { updateAI } from './ai.js';
 import { renderRace, VIEW_W, VIEW_H } from './render.js';
@@ -50,7 +50,7 @@ function announce(text) { statusEl.textContent = text; }
 function setupRace() {
   state.track = state.tracks[state.trackIndex];
   const track = state.track;
-  const playerSpec = { ...CARS[state.carIndex], name: 'YOU' };
+  const playerSpec = CARS[state.carIndex];
   const rivalSpecs = [...RIVALS];
   // Deterministic shuffle per race so fields vary but stay reproducible.
   for (let i = rivalSpecs.length - 1; i > 0; i--) {
@@ -65,7 +65,7 @@ function setupRace() {
       ? makeRacer(playerSpec, true, slot)
       : makeRacer({ ...rivalSpecs[rivalIdx++], name: rivalSpecs[rivalIdx - 1].name }, false, slot);
     if (!isPlayer) {
-      racer.car = { ...racer.car, topKmh: 270 };
+      racer.car = { ...racer.car, topKmh: 270, name: MODEL_BY_SHAPE[racer.car.shape] };
       racer.skill *= 0.99 + Math.random() * 0.02;
     }
     const grid = gridPosition(slot);
@@ -258,12 +258,12 @@ function draw() {
   if (state.screen === 'circuits') { drawCircuitSelect(ctx, state); return; }
 
   renderRace(ctx, state);
+  if (state.screen === 'results') { drawResults(ctx, state); return; }
   drawHud(ctx, state);
   if (state.screen === 'countdown') drawCountdown(ctx, state);
   if (state.banner && state.time < state.banner.until) {
     drawBanner(ctx, state.banner.text, state.banner.sub, state.banner.color);
   }
-  if (state.screen === 'results') drawResults(ctx, state);
   if (state.paused) drawPause(ctx);
 }
 
@@ -302,12 +302,24 @@ function stageShot(kind) {
   const track = state.track;
   const player = state.player;
 
-  const drive = (seconds, script) => {
+  // A tiny autopilot for staging: steer toward a target lane, brake for
+  // the curve ahead, optionally hold a drift. It drives the real physics,
+  // so the photographs show the game as it actually plays.
+  const drive = (seconds, plan) => {
     const steps = Math.round(seconds * 60);
     for (let i = 0; i < steps; i++) {
       state.time += STEP;
       state.raceTime += STEP;
-      script(i / 60);
+      const t = i / 60;
+      const targetLane = plan.lane(t);
+      const safeSpeed = MAX_SPEED * curveSpeedFactor(track, player.z, 18) * 1.04;
+      state.input = {
+        left: player.offset > targetLane + 0.04,
+        right: player.offset < targetLane - 0.04,
+        up: player.speed < safeSpeed,
+        down: player.speed > safeSpeed * 1.12,
+        drift: plan.drift ? plan.drift(t) : false,
+      };
       updatePlayer(player, track, state.input, STEP);
       for (const r of state.racers) if (!r.isPlayer) updateAI(r, state.racers, track, player, STEP);
       for (const r of state.racers) advance(r, track, STEP, state.raceTime);
@@ -318,43 +330,75 @@ function stageShot(kind) {
     }
   };
 
+  // Place the field around the player: `ahead` rivals just up the road,
+  // the rest behind, with progress to match so the tower agrees.
+  const placeField = (aheadCount) => {
+    const rivals = state.racers.filter(r => !r.isPlayer);
+    rivals.forEach((r, i) => {
+      const ahead = i < aheadCount;
+      const gapSegs = ahead ? 10 + i * 5 : -(7 + (i - aheadCount) * 5);
+      r.z = wrapZ(track, player.z + gapSegs * SEGMENT_LENGTH);
+      r.progress = player.progress + gapSegs * SEGMENT_LENGTH;
+      r.offset = [-0.45, 0.15, 0.5, -0.2, 0.35, -0.55, 0.05][i % 7];
+      r.speed = player.speed * (0.96 + (i % 3) * 0.02);
+      r.lap = player.lap;
+    });
+  };
+
   if (kind === 'grid') {
     state.screen = 'countdown';
     state.countdown = 1.6;
     state.input = { left: false, right: false, up: true, down: false, drift: false };
   } else if (kind === 'drift') {
-    // Fast-forward to the Neon Mile hairpin and hold a slide through it.
-    player.z = wrapZ(track, 150 * SEGMENT_LENGTH);
-    player.progress = 150 * SEGMENT_LENGTH;
-    player.speed = 9500;
-    for (const r of state.racers) if (!r.isPlayer) { r.z = wrapZ(track, player.z - 900 - Math.random() * 2400); r.progress = player.progress - 1400; r.speed = 8800; }
-    drive(2.6, t => {
-      state.input = { left: t > 0.7, right: t <= 0.7, up: true, down: false, drift: t > 0.7 };
-      if (t > 0.7) player.speed = Math.max(player.speed, 8600);
+    // Neon Mile hairpin (curve -6 from segment ~276): arrive fast, then
+    // hold a slide through it with smoke pouring off the rear tyres.
+    player.z = wrapZ(track, 262 * SEGMENT_LENGTH);
+    player.progress = track.trackLength + 262 * SEGMENT_LENGTH;
+    player.lap = 2;
+    player.speed = 9800;
+    player.offset = 0.35;
+    state.raceTime = 47.3;
+    placeField(0);
+    // One leader far up the road, visible small through the hairpin.
+    const leader = state.racers.find(r => !r.isPlayer);
+    leader.z = wrapZ(track, player.z + 34 * SEGMENT_LENGTH);
+    leader.progress = player.progress + 34 * SEGMENT_LENGTH;
+    leader.offset = 0.3;
+    leader.speed = player.speed * 0.99;
+    drive(2.4, {
+      lane: t => (t < 0.9 ? 0.1 : -0.25),
+      drift: t => t >= 0.9,
     });
-    player.lap = 2; player.bestLap = 41.2; player.lastLap = 42.8;
+    // Hold the slide into the photograph so the drift reads on screen.
+    drive(0.1, { lane: () => -0.5, drift: () => true });
+    player.bestLap = 41.2; player.lastLap = 42.8;
   } else if (kind === 'results') {
-    drive(6, () => { state.input = { left: false, right: false, up: true, down: false, drift: false }; });
-    // Fast-forward the classification: player wins by a nose.
-    const order = raceOrder(state.racers);
-    order.forEach((r, i) => {
+    drive(5, { lane: () => 0 });
+    // Fast-forward the classification: the player wins by a nose.
+    const rivals = state.racers.filter(r => !r.isPlayer);
+    player.finished = true;
+    player.finishTime = 127.9;
+    player.bestLap = 41.7;
+    player.lap = track.def.laps + 1;
+    rivals.forEach((r, i) => {
       r.finished = true;
-      r.finishTime = 128.4 + i * (1.3 + (i % 3) * 0.7);
+      r.finishTime = 129.1 + i * 1.6 + (i % 3) * 0.5;
       r.lap = track.def.laps + 1;
+      r.progress = player.progress - 1000 * (i + 1);
     });
-    const you = state.racers.find(r => r.isPlayer);
-    you.finishTime = 128.4;
-    you.bestLap = 41.7;
-    state.raceTime = 128.4;
+    state.raceTime = 127.9;
     state.screen = 'results';
-  } else { // cover: mid-race overtaking on Coral Coast, final lap
-    drive(9, t => {
-      state.input = { left: t > 5 && t < 7, right: t >= 7, up: true, down: false, drift: false };
-    });
+  } else { // cover: final-lap overtaking on Coral Coast's fast sweeper
+    player.z = wrapZ(track, 468 * SEGMENT_LENGTH);
+    player.progress = track.trackLength * 2 + 468 * SEGMENT_LENGTH;
     player.lap = 3;
+    player.speed = 10400;
+    player.offset = -0.3;
+    state.raceTime = 83.6;
+    placeField(2);
+    drive(1.2, { lane: () => -0.18 });
     player.bestLap = 38.9;
     player.lastLap = 39.6;
-    showBanner('FINAL LAP', 'One more tour — make it count', '#37e0d8', 99);
   }
   draw();
   window.__shotReady = true;

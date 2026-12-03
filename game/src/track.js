@@ -40,6 +40,8 @@ export const TRACKS = [
     lane: '#f6e7c8',
     fog: '#e88a5f',
     decor: 'palm',
+    // Map shape: start at the bottom, hairpin notch top-right.
+    mapShape: [[0.50, 0.92], [0.78, 0.85], [0.90, 0.62], [0.84, 0.38], [0.62, 0.30], [0.55, 0.12], [0.38, 0.06], [0.20, 0.16], [0.12, 0.38], [0.22, 0.55], [0.14, 0.72], [0.28, 0.88]],
     recipe: [
       [30, 30, 30, 0, 0], [40, 40, 40, 2, 6], [30, 30, 30, -3, -4],
       [50, 50, 50, 1, 10], [25, 25, 25, 5, 0], [40, 40, 40, 0, -8],
@@ -65,6 +67,8 @@ export const TRACKS = [
     lane: '#ffe9b0',
     fog: '#f0c98a',
     decor: 'cactus',
+    // Map shape: angular canyon loop with a kinked west side.
+    mapShape: [[0.50, 0.90], [0.85, 0.80], [0.92, 0.45], [0.70, 0.35], [0.75, 0.12], [0.45, 0.08], [0.25, 0.25], [0.08, 0.20], [0.10, 0.55], [0.30, 0.62], [0.25, 0.82]],
     recipe: [
       [25, 25, 25, 0, 8], [30, 30, 30, -4, 14], [20, 20, 20, 4, -18],
       [35, 35, 35, 2, 6], [18, 28, 18, -6, 0], [40, 40, 40, 0, 12],
@@ -90,6 +94,8 @@ export const TRACKS = [
     lane: '#bfe9ff',
     fog: '#241a4a',
     decor: 'neon',
+    // Map shape: tight city loop, S-wiggle down the east side.
+    mapShape: [[0.50, 0.92], [0.82, 0.80], [0.90, 0.52], [0.68, 0.38], [0.72, 0.15], [0.45, 0.07], [0.18, 0.16], [0.10, 0.45], [0.30, 0.58], [0.22, 0.78]],
     recipe: [
       [22, 22, 22, 0, 0], [18, 24, 18, 5, 3], [18, 24, 18, -5, -3],
       [30, 30, 30, 2, 6], [16, 26, 16, -6, 0], [16, 26, 16, 6, 0],
@@ -146,26 +152,29 @@ function addDecor(segments, decorKind) {
   segments[2].sprites.push({ kind: 'gantry', offset: 0, seed: 7 });
 }
 
-// Minimap outline: walk the segments, turning the heading by each curve,
-// and collect a closed polyline the HUD can stroke at any size.
-function buildOutline(segments) {
-  const points = [];
-  let heading = -Math.PI / 2;
-  let x = 0, y = 0;
-  let minX = 0, maxX = 0, minY = 0, maxY = 0;
-  for (const seg of segments) {
-    heading += seg.curve * 0.0042;
-    x += Math.cos(heading) * SEGMENT_LENGTH;
-    y += Math.sin(heading) * SEGMENT_LENGTH;
-    points.push({ x, y, index: seg.index });
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-  }
-  const w = Math.max(1, maxX - minX), h = Math.max(1, maxY - minY);
-  return {
-    points: points.map(p => ({ u: (p.x - minX) / w, v: (p.y - minY) / h, index: p.index })),
-    aspect: w / h,
+// Minimap outline: each circuit has a hand-drawn map shape (control
+// points in the track definition). A closed Catmull-Rom spline through
+// them, sampled once per segment, gives a circuit you can recognise at
+// a glance and a dot position for every car.
+function buildOutline(def, segments) {
+  const ctrl = def.mapShape;
+  const m = ctrl.length;
+  const catmull = (p0, p1, p2, p3, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
   };
+  const points = segments.map(seg => {
+    const f = (seg.index / segments.length) * m;
+    const i = Math.floor(f) % m;
+    const t = f - Math.floor(f);
+    const p0 = ctrl[(i - 1 + m) % m], p1 = ctrl[i], p2 = ctrl[(i + 1) % m], p3 = ctrl[(i + 2) % m];
+    return {
+      u: catmull(p0[0], p1[0], p2[0], p3[0], t),
+      v: catmull(p0[1], p1[1], p2[1], p3[1], t),
+      index: seg.index,
+    };
+  });
+  return { points, aspect: 1.4 };
 }
 
 // Build a playable circuit from its recipe: segments, length, outline.
@@ -176,7 +185,7 @@ export function buildTrack(def) {
   // Paint the start/finish band so the line reads at speed.
   for (let n = 0; n < 3; n++) segments[n].startLine = true;
   const trackLength = segments.length * SEGMENT_LENGTH;
-  return { def, segments, trackLength, outline: buildOutline(segments) };
+  return { def, segments, trackLength, outline: buildOutline(def, segments) };
 }
 
 export function findSegment(track, z) {

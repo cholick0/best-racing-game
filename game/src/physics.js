@@ -73,7 +73,7 @@ export function updatePlayer(racer, track, input, dt) {
 
   racer.offroad = Math.abs(racer.offset) > 1;
   if (input.up) {
-    const accel = MAX_SPEED * car.accel * 0.32 * (racer.wheelSpin > 0 ? 0.45 : 1);
+    const accel = MAX_SPEED * car.accel * 0.37 * (racer.wheelSpin > 0 ? 0.45 : 1);
     racer.speed += accel * dt * (1 - speedPct * 0.55);
   } else if (input.down) {
     racer.speed -= MAX_SPEED * BRAKE_POWER * 0.32 * dt;
@@ -99,8 +99,8 @@ export function collideWithField(player, racers, track) {
     const segGap = Math.min(Math.abs(pSeg - oSeg), track.segments.length - Math.abs(pSeg - oSeg));
     if (segGap <= 1 && Math.abs(player.offset - other.offset) < 0.52 && player.speed > other.speed * 0.6) {
       const closing = player.speed - other.speed;
-      if (closing > 0) {
-        player.speed = other.speed * 0.82;
+      if (closing > 500) {
+        player.speed = other.speed * 0.9;
         player.bumpTimer = 0.35;
         player.offset += (player.offset < other.offset ? -0.16 : 0.16);
         other.speed = Math.min(MAX_SPEED, other.speed + closing * 0.12);
